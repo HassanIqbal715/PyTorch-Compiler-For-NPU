@@ -1,4 +1,8 @@
-add_library(middleend STATIC Test/middleend.cpp)
+set ( SOURCES
+  Dialects/Registry.cpp
+)
+
+add_library(middleend STATIC ${SOURCES})
 
 find_package(LLVM REQUIRED CONFIG)
 find_package(MLIR REQUIRED CONFIG)
@@ -26,8 +30,26 @@ llvm_map_components_to_libnames(llvm_libs Support Core OrcJIT JITLink native
                                 IRReader)
 
 target_link_libraries(middleend
+  PRIVATE utils
   PUBLIC MLIRIR
-  PRIVATE MLIRPass MLIRTransforms
+  PRIVATE 
+  MLIRAffineDialect
+  MLIRAffineAnalysis
+  MLIRAffineTransforms
+  MLIRAffineUtils
+  MLIRArithDialect
+  MLIRFuncDialect
+  MLIRFuncAllExtensions
+  MLIRLinalgDialect
+  MLIRMathDialect
+  MLIRMemRefDialect
+  MLIRSCFDialect
+  MLIRCastInterfaces
+  MLIRCallInterfaces
+  MLIRIR
+  MLIRParser
+  MLIRSupport
+  ${llvm_libs} 
 )
 
 add_executable(middleend-tool main.cpp)

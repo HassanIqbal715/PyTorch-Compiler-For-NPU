@@ -10,12 +10,16 @@ include_directories(include)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
+find_package(LLVM REQUIRED CONFIG)
+find_package(MLIR REQUIRED CONFIG)
+
+add_subdirectory(src/Utils)
 add_subdirectory(src/Frontend)
 add_subdirectory(src/Middleend)
 
 add_executable(compiler src/main.cpp)
 
-target_link_libraries(compiler PRIVATE frontend middleend)
+target_link_libraries(compiler PRIVATE frontend middleend utils)
 
 target_include_directories(compiler PRIVATE ${CMAKE_BINARY_DIR}/include
   ${CMAKE_CURRENT_BINARY_DIR})
