@@ -1,5 +1,6 @@
-set ( SOURCES
+set (SOURCES
   Dialects/Registry.cpp
+  Dialects/NPUDialect.cpp
 )
 
 add_library(middleend STATIC ${SOURCES})
@@ -17,16 +18,21 @@ include(TableGen)
 include(AddLLVM)
 include(AddMLIR)
 
-add_definitions(${LLVM_DEFINITIONS})
-
 target_include_directories(middleend PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/include
-    ${MLIR_INCLUDE_DIRS}
-    ${LLVM_INCLUDE_DIRS}
+  ${PROJECT_SOURCE_DIR}/include
+  ${PROJECT_BINARY_DIR}/include
+  ${MLIR_INCLUDE_DIRS}
+  ${LLVM_INCLUDE_DIRS}
 )
 
-llvm_map_components_to_libnames(llvm_libs Support Core OrcJIT JITLink native 
+add_definitions(${LLVM_DEFINITIONS})
+
+add_subdirectory(
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../include/Middleend 
+  ${CMAKE_BINARY_DIR}/include/Middleend
+)
+
+llvm_map_components_to_libnames(Support Core OrcJIT JITLink native 
                                 IRReader)
 
 target_link_libraries(middleend
@@ -34,12 +40,8 @@ target_link_libraries(middleend
   PUBLIC MLIRIR
   PRIVATE 
   MLIRAffineDialect
-  MLIRAffineAnalysis
-  MLIRAffineTransforms
-  MLIRAffineUtils
   MLIRArithDialect
   MLIRFuncDialect
-  MLIRFuncAllExtensions
   MLIRLinalgDialect
   MLIRMathDialect
   MLIRMemRefDialect
@@ -49,8 +51,10 @@ target_link_libraries(middleend
   MLIRIR
   MLIRParser
   MLIRSupport
-  ${llvm_libs} 
 )
 
 add_executable(middleend-tool main.cpp)
+
+add_dependencies(middleend-tool NPUOpsIncGen)
+
 target_link_libraries(middleend-tool PRIVATE middleend)
