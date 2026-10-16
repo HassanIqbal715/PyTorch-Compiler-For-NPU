@@ -7,13 +7,15 @@ add_library(middleend STATIC ${SOURCES})
 
 find_package(LLVM REQUIRED CONFIG)
 find_package(MLIR REQUIRED CONFIG)
-
-message(STATUS "Using MLIRConfig.cmake in: ${MLIR_DIR}")
-message(STATUS "Using LLVMConfig.cmake in: ${LLVM_DIR}")
+find_package(TorchMLIR REQUIRED CONFIG)
 
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fno-rtti -fno-exceptions")
 
-list(APPEND CMAKE_MODULE_PATH "${LLVM_CMAKE_DIR}" "${MLIR_CMAKE_DIR}")
+list(APPEND CMAKE_MODULE_PATH 
+  ${LLVM_CMAKE_DIR}
+  ${MLIR_CMAKE_DIR}
+)
+
 include(TableGen)
 include(AddLLVM)
 include(AddMLIR)
@@ -23,6 +25,15 @@ target_include_directories(middleend PUBLIC
   ${PROJECT_BINARY_DIR}/include
   ${MLIR_INCLUDE_DIRS}
   ${LLVM_INCLUDE_DIRS}
+  ${TORCH_MLIR_INCLUDE_DIRS}
+)
+
+set(TORCH_MLIR_BUILD_DIR
+    "${TorchMLIR_DIR}/../../.."
+)
+
+set(TORCH_MLIR_LIBS
+  "${TORCH_MLIR_BUILD_DIR}/lib/libTorchMLIRTorchDialect.a"
 )
 
 add_definitions(${LLVM_DEFINITIONS})
@@ -39,22 +50,32 @@ target_link_libraries(middleend
   PRIVATE utils
   PUBLIC MLIRIR
   PRIVATE 
+  ${TORCH_MLIR_LIBS}
+  MLIRSparseTensorDialect
+
   MLIRAffineDialect
   MLIRArithDialect
+  MLIRArithTransforms
+  MLIRBufferizationTransforms
+  MLIRBufferizationDialect
   MLIRFuncDialect
+  MLIRFuncTransforms
   MLIRLinalgDialect
+  MLIRLinalgTransforms
   MLIRMathDialect
   MLIRMemRefDialect
   MLIRSCFDialect
+  MLIRSCFTransforms
+  MLIRTensorDialect
+  MLIRTensorTransforms
   MLIRCastInterfaces
   MLIRCallInterfaces
-  MLIRIR
   MLIRParser
   MLIRSupport
 )
 
 add_executable(middleend-tool main.cpp)
 
-add_dependencies(middleend-tool NPUOpsIncGen)
+add_dependencies(middleend NPUOpsIncGen)
 
 target_link_libraries(middleend-tool PRIVATE middleend)
