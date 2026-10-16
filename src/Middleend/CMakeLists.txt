@@ -1,6 +1,7 @@
 set (SOURCES
   Dialects/Registry.cpp
   Dialects/NPUDialect.cpp
+  Passes/LowerTorchToNPU.cpp
 )
 
 add_library(middleend STATIC ${SOURCES})
@@ -20,20 +21,21 @@ include(TableGen)
 include(AddLLVM)
 include(AddMLIR)
 
-target_include_directories(middleend PUBLIC
-  ${PROJECT_SOURCE_DIR}/include
-  ${PROJECT_BINARY_DIR}/include
-  ${MLIR_INCLUDE_DIRS}
-  ${LLVM_INCLUDE_DIRS}
-  ${TORCH_MLIR_INCLUDE_DIRS}
-)
-
 set(TORCH_MLIR_BUILD_DIR
     "${TorchMLIR_DIR}/../../.."
 )
 
 set(TORCH_MLIR_LIBS
   "${TORCH_MLIR_BUILD_DIR}/lib/libTorchMLIRTorchDialect.a"
+)
+
+target_include_directories(middleend PUBLIC
+  ${PROJECT_SOURCE_DIR}/include
+  ${PROJECT_BINARY_DIR}/include
+  ${MLIR_INCLUDE_DIRS}
+  ${LLVM_INCLUDE_DIRS}
+  ${TORCH_MLIR_INCLUDE_DIRS}
+  ${TORCH_MLIR_BUILD_DIR}/include
 )
 
 add_definitions(${LLVM_DEFINITIONS})
