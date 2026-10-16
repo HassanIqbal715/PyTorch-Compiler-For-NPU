@@ -2,6 +2,7 @@ include_directories(
   ${CMAKE_CURRENT_SOURCE_DIR}
   ${LLVM_INCLUDE_DIRS}
   ${MLIR_INCLUDE_DIRS}
+  ${TORCH_MLIR_INCLUDE_DIRS}
 )
 
 set(LLVM_TARGET_DEFINITIONS Dialects/NPUDialect.td)
