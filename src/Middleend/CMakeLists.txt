@@ -2,6 +2,7 @@ set (SOURCES
   Dialects/Registry.cpp
   Dialects/NPUDialect.cpp
   Passes/LowerTorchToNPU.cpp
+  Passes/LowerTorchToTensor.cpp
 )
 
 add_library(middleend STATIC ${SOURCES})
@@ -22,11 +23,19 @@ include(AddLLVM)
 include(AddMLIR)
 
 set(TORCH_MLIR_BUILD_DIR
-    "${TorchMLIR_DIR}/../../.."
+    ${TorchMLIR_DIR}/../../..
 )
 
 set(TORCH_MLIR_LIBS
-  "${TORCH_MLIR_BUILD_DIR}/lib/libTorchMLIRTorchDialect.a"
+  ${TORCH_MLIR_BUILD_DIR}/lib/libTorchMLIRTorchDialect.a
+  ${TORCH_MLIR_BUILD_DIR}/lib/libTorchMLIRTorchToArith.a
+  ${TORCH_MLIR_BUILD_DIR}/lib/libTorchMLIRTorchToLinalg.a
+  ${TORCH_MLIR_BUILD_DIR}/lib/libTorchMLIRTorchToTensor.a
+  ${TORCH_MLIR_BUILD_DIR}/lib/libTorchMLIRConversionUtils.a
+  ${TORCH_MLIR_BUILD_DIR}/lib/libTorchMLIRConversionPasses.a
+  ${TORCH_MLIR_BUILD_DIR}/lib/libTorchMLIRTorchConversionPasses.a
+  ${TORCH_MLIR_BUILD_DIR}/lib/libTorchMLIRTorchConversionDialect.a
+  ${TORCH_MLIR_BUILD_DIR}/lib/libTorchMLIRTorchUtils.a
 )
 
 target_include_directories(middleend PUBLIC
