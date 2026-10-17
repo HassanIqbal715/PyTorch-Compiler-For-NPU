@@ -1,4 +1,5 @@
 #include "Middleend/Dialects/NPUDialect.h"
+#include "Middleend/Dialects/NPUOps.h"
 #include "Middleend/Passes/Passes.h"
 
 #include "mlir/Dialect/Arith/IR/ArithDialect.h"
@@ -6,7 +7,9 @@
 #include "mlir/IR/BuiltinAttributes.h"
 #include "mlir/IR/BuiltinDialect.h"
 #include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/BuiltinTypes.h"
 #include "mlir/IR/DialectRegistry.h"
+#include "mlir/IR/Operation.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/Support/LLVM.h"
 #include "mlir/Support/TypeID.h"
@@ -17,7 +20,15 @@
 #include "mlir/Transforms/DialectConversion.h"
 #include "torch-mlir/Dialect/Torch/IR/TorchDialect.h"
 #include "torch-mlir/Dialect/Torch/IR/TorchOps.h"
+#include "torch-mlir/Dialect/Torch/IR/TorchTypes.h"
+#include "torch-mlir/Dialect/TorchConversion/IR/TorchConversionDialect.h"
+#include "torch-mlir/Dialect/TorchConversion/Transforms/BackendTypeConversion.h"
+#include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/Support/Casting.h"
 
+#include <cstdint>
+#include <iostream>
 #include <llvm/Support/LogicalResult.h>
 #include <math.h>
 #include <memory>
@@ -30,15 +41,36 @@
 
 using namespace mlir;
 
+/* ==== Conversion Patterns ==== */
+struct AtenReluOpLowering : OpConversionPattern<torch::Torch::AtenReluOp> {
+  using OpConversionPattern<torch::Torch::AtenReluOp>::OpConversionPattern;
+
+  LogicalResult
+  matchAndRewrite(torch::Torch::AtenReluOp op, OpAdaptor adaptor,
+                  ConversionPatternRewriter &rewriter) const final {
+    auto rankedResult = getTypeConverter()->convertType(op.getType());
+    if (!rankedResult) {
+      return op.emitOpError();
+    }
+
+    rewriter.replaceOpWithNewOp<npu::ReluOp>(op, rankedResult,
+                                             adaptor.getSelf());
+    return success();
+  }
+};
+
+/* ==== Lowering Pass Definition ==== */
 namespace compiler {
 // Lowers selective torch-mlir operations to npu dialect's operations.
 struct TorchToNPULoweringPass
-    : public PassWrapper<TorchToNPULoweringPass, OperationPass<ModuleOp>> {
+    : public PassWrapper<TorchToNPULoweringPass, OperationPass<func::FuncOp>> {
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TorchToNPULoweringPass);
   StringRef getArgument() const override { return "torch-to-npu"; }
 
   void getDependentDialects(DialectRegistry &registry) const override {
     registry.insert<npu::NPUDialect>();
+    registry.insert<torch::TorchConversion::TorchConversionDialect>();
+    registry.insert<tensor::TensorDialect>();
   }
 
   void runOnOperation() final;
@@ -46,23 +78,30 @@ struct TorchToNPULoweringPass
 } // namespace compiler
 
 void compiler::TorchToNPULoweringPass::runOnOperation() {
-  ConversionTarget target(getContext());
-
+  MLIRContext *context = &getContext();
+  ConversionTarget target(*context);
   // Operations are safe to exist in this dialect after the conversion.
   target.addLegalDialect<npu::NPUDialect, tensor::TensorDialect, BuiltinDialect,
                          torch::Torch::TorchDialect, func::FuncDialect,
-                         arith::ArithDialect>();
+                         arith::ArithDialect,
+                         torch::TorchConversion::TorchConversionDialect>();
 
   // Selective torch-mlir operations that will be converted to NPU dialect
   // by this pass.
-  // target.addIllegalOp</* operations to be converted will go here */>();
+  target.addIllegalOp<torch::Torch::AtenReluOp>();
 
-  RewritePatternSet patterns(&getContext());
-  // patterns.add</* conversion passes will go here */>();
+  TypeConverter typeConverter;
+  typeConverter.addConversion([](Type type) { return type; });
+
+  // Converts to the required type and performs casting for consistent IR.
+  torch::TorchConversion::setupBackendTypeConversion(target, typeConverter);
+
+  RewritePatternSet patterns(context);
+  patterns.add<AtenReluOpLowering>(typeConverter, context);
 
   if (failed(
-        applyPartialConversion(getOperation(), target, std::move(patterns))))
-  signalPassFailure();
+          applyPartialConversion(getOperation(), target, std::move(patterns))))
+    signalPassFailure();
 }
 
 std::unique_ptr<Pass> compiler::createLowerTorchToNPUPass() {
