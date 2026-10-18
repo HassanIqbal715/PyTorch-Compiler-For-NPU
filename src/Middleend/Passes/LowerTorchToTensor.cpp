@@ -2,6 +2,7 @@
 #include "Middleend/Passes/Passes.h"
 
 #include "mlir/Dialect/Arith/IR/ArithDialect.h"
+#include "mlir/Dialect/Func/Transforms/FuncConversions.h"
 #include "mlir/Dialect/Linalg/IR/LinalgDialect.h"
 #include "mlir/Dialect/Tensor/IR/TensorDialect.h"
 #include "mlir/IR/BuiltinAttributes.h"
@@ -20,7 +21,7 @@
 #include "torch-mlir/Dialect/Torch/IR/TorchDialect.h"
 #include "torch-mlir/Dialect/TorchConversion/IR/TorchConversionDialect.h"
 #include "torch-mlir/Dialect/TorchConversion/IR/TorchConversionOps.h"
-#include "llvm/Support/Casting.h"
+#include "torch-mlir/Dialect/TorchConversion/Transforms/BackendTypeConversion.h"
 
 #include <llvm/Support/LogicalResult.h>
 #include <math.h>
@@ -46,30 +47,30 @@ struct RemoveRedundantBuiltinTensorOp
         op->getOperand(0)
             .getDefiningOp<torch::TorchConversion::FromBuiltinTensorOp>();
 
-    // Does not come from a FromBuiltinTensorOp, so don't replace it.
-    if (!fromOp) {
-      return failure();
+    if (fromOp) {
+      // Source operand that fromOp receives and whereever toOp writes have
+      // different types, so toOp's result cannot be replaced.
+      if (op->getResult(0).getType() != fromOp->getOperand(0).getType()) {
+        return failure();
+      }
+
+      rewriter.replaceOp(op, fromOp->getOperand(0));
+
+      if (fromOp->getResult(0).use_empty()) {
+        rewriter.eraseOp(fromOp);
+      }
+
+      return success();
     }
 
-    // Source operand that fromOp receives and whereever toOp writes have
-    // different types, so toOp's result cannot be replaced.
-    if (op->getResult(0).getType() != fromOp->getOperand(0).getType()) {
-      return failure();
-    }
-
-    rewriter.replaceOp(op, fromOp->getOperand(0));
-
-    if (fromOp->getResult(0).use_empty()) {
-      rewriter.eraseOp(fromOp);
-    }
-
-    return success();
+    return failure();
   }
 };
 
 /* ==== Lowering Pass Definition ==== */
 namespace compiler {
 // Lowers selective torch-mlir operations to tensor dialect's operations.
+// Pass executes on func::FuncOp
 struct TorchToTensorLoweringPass
     : public PassWrapper<TorchToTensorLoweringPass,
                          OperationPass<func::FuncOp>> {
@@ -77,7 +78,6 @@ struct TorchToTensorLoweringPass
   StringRef getArgument() const override { return "torch-to-tensor"; }
 
   void getDependentDialects(DialectRegistry &registry) const override {
-    registry.insert<torch::Torch::TorchDialect>();
     registry.insert<torch::TorchConversion::TorchConversionDialect>();
     registry.insert<tensor::TensorDialect>();
   }
@@ -89,10 +89,51 @@ struct TorchToTensorLoweringPass
 void compiler::TorchToTensorLoweringPass::runOnOperation() {
   MLIRContext *context = &getContext();
 
-  RewritePatternSet patterns(context);
-  patterns.add<RemoveRedundantBuiltinTensorOp>(context);
+  ConversionTarget target(*context);
 
-  if (failed(applyPatternsGreedily(getOperation(), std::move(patterns))))
+  // These might need to be changed
+  target.addLegalDialect<tensor::TensorDialect, arith::ArithDialect,
+                         func::FuncDialect, linalg::LinalgDialect,
+                         npu::NPUDialect, BuiltinDialect,
+                         torch::Torch::TorchDialect,
+                         torch::TorchConversion::TorchConversionDialect>();
+
+  TypeConverter typeConverter;
+  typeConverter.addConversion([](Type type) { return type; });
+  torch::TorchConversion::setupBackendTypeConversion(target, typeConverter);
+
+  // Check whether illegal. Only executes if the operation is illegal
+  target.addDynamicallyLegalOp<func::FuncOp>([&](func::FuncOp op) {
+    return typeConverter.isSignatureLegal(op.getFunctionType()) &&
+           typeConverter.isLegal(&op.getBody());
+  });
+
+  target.addDynamicallyLegalOp<func::ReturnOp>([&](func::ReturnOp op) {
+    for (auto operand : op.getOperands()) {
+      if (!typeConverter.isLegal(operand.getType())) {
+        // illegal
+        return false;
+      }
+    }
+    // legal
+    return true;
+  });
+
+  // Conversion Patterns
+  RewritePatternSet conversionPatterns(context);
+  // Perform type conversion on func::FuncOp and func::ReturnOp
+  populateFunctionOpInterfaceTypeConversionPattern<func::FuncOp>(
+      conversionPatterns, typeConverter);
+  populateReturnOpTypeConversionPattern(conversionPatterns, typeConverter);
+
+  // Rewrite Patterns
+  RewritePatternSet rewritePatterns(context);
+  rewritePatterns.add<RemoveRedundantBuiltinTensorOp>(context);
+
+  // First apply conversion and then rewrite
+  if (failed(applyPartialConversion(getOperation(), target,
+                                    std::move(conversionPatterns))) ||
+      failed(applyPatternsGreedily(getOperation(), std::move(rewritePatterns))))
     signalPassFailure();
 }
 
