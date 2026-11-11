@@ -3,6 +3,7 @@
 #include "Middleend/Passes/Passes.h"
 
 #include "mlir/Dialect/Arith/IR/ArithDialect.h"
+#include "mlir/Dialect/Tensor/IR/Tensor.h"
 #include "mlir/Dialect/Tensor/IR/TensorDialect.h"
 #include "mlir/IR/BuiltinAttributes.h"
 #include "mlir/IR/BuiltinDialect.h"
@@ -42,6 +43,45 @@
 using namespace mlir;
 
 /* ==== Conversion Patterns ==== */
+struct AtenMmOpLowering : OpConversionPattern<torch::Torch::AtenMmOp> {
+  using OpConversionPattern<torch::Torch::AtenMmOp>::OpConversionPattern;
+
+  LogicalResult
+  matchAndRewrite(torch::Torch::AtenMmOp op, OpAdaptor adaptor,
+                  ConversionPatternRewriter &rewriter) const final {
+
+    auto resultType =
+        dyn_cast<RankedTensorType>(
+            getTypeConverter()->convertType(op.getType()));
+
+    if (!resultType)
+      return failure();
+
+    Value A = adaptor.getSelf();
+    Value B = adaptor.getMat2();
+
+    // Get the output dimensions M and N.
+    SmallVector<Value> dynamicSizes;
+
+    if (resultType.isDynamicDim(0))
+      dynamicSizes.push_back(
+          tensor::DimOp::create(rewriter, op.getLoc(), A, 0));
+
+    if (resultType.isDynamicDim(1))
+      dynamicSizes.push_back(
+          tensor::DimOp::create(rewriter, op.getLoc(), B, 1));
+
+    // Create an empty output tensor.
+    Value init = tensor::EmptyOp::create(rewriter,
+        op.getLoc(), resultType, dynamicSizes);
+
+    rewriter.replaceOpWithNewOp<npu::MatmulOp>(
+        op, TypeRange{resultType}, A, B, init);
+
+    return success();
+  }
+};
+
 struct AtenReluOpLowering : OpConversionPattern<torch::Torch::AtenReluOp> {
   using OpConversionPattern<torch::Torch::AtenReluOp>::OpConversionPattern;
 
@@ -88,7 +128,7 @@ void compiler::TorchToNPULoweringPass::runOnOperation() {
 
   // Selective torch-mlir operations that will be converted to NPU dialect
   // by this pass.
-  target.addIllegalOp<torch::Torch::AtenReluOp>();
+  target.addIllegalOp<torch::Torch::AtenMmOp/*, torch::Torch::AtenReluOp*/>();
 
   TypeConverter typeConverter;
   typeConverter.addConversion([](Type type) { return type; });
@@ -97,7 +137,7 @@ void compiler::TorchToNPULoweringPass::runOnOperation() {
   torch::TorchConversion::setupBackendTypeConversion(target, typeConverter);
 
   RewritePatternSet patterns(context);
-  patterns.add<AtenReluOpLowering>(typeConverter, context);
+  patterns.add<AtenMmOpLowering/*, AtenReluOpLowering*/>(typeConverter, context);
 
   if (failed(
           applyPartialConversion(getOperation(), target, std::move(patterns))))
