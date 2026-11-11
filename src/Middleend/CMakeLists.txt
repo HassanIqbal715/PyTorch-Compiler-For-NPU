@@ -1,6 +1,9 @@
 set (SOURCES
   Dialects/Registry.cpp
   Dialects/NPUDialect.cpp
+  Dialects/NPUOps.cpp
+  Passes/BufferizeNPU.cpp
+  Passes/LowerLinalgToNPU.cpp
   Passes/LowerTorchToNPU.cpp
   Passes/LowerTorchToTensor.cpp
 )
@@ -68,6 +71,7 @@ target_link_libraries(middleend
   MLIRArithDialect
   MLIRArithTransforms
   MLIRBufferizationTransforms
+  MLIRBufferizationPipelines
   MLIRBufferizationDialect
   MLIRFuncDialect
   MLIRFuncTransforms
