@@ -8,6 +8,7 @@ class Pass;
 }
 
 namespace compiler {
+std::unique_ptr<mlir::Pass> createLowerLinalgToNPUPass();
 std::unique_ptr<mlir::Pass> createLowerTorchToNPUPass();
 std::unique_ptr<mlir::Pass> createLowerTorchToTensorPass();
 } // compiler
