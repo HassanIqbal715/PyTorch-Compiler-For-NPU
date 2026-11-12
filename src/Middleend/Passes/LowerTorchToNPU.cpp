@@ -65,18 +65,18 @@ struct AtenMmOpLowering : OpConversionPattern<torch::Torch::AtenMmOp> {
 
     if (resultType.isDynamicDim(0))
       dynamicSizes.push_back(
-          tensor::DimOp::create(rewriter, op.getLoc(), A, 0));
+        tensor::DimOp::create(rewriter, op.getLoc(), A, 0));
 
     if (resultType.isDynamicDim(1))
       dynamicSizes.push_back(
-          tensor::DimOp::create(rewriter, op.getLoc(), B, 1));
+        tensor::DimOp::create(rewriter, op.getLoc(), B, 1));
 
     // Create an empty output tensor.
     Value init = tensor::EmptyOp::create(rewriter,
-        op.getLoc(), resultType, dynamicSizes);
+      op.getLoc(), resultType, dynamicSizes);
 
     rewriter.replaceOpWithNewOp<npu::MatmulOp>(
-        op, TypeRange{resultType}, A, B, init);
+      op, TypeRange{resultType}, A, B, init);
 
     return success();
   }
@@ -88,13 +88,32 @@ struct AtenReluOpLowering : OpConversionPattern<torch::Torch::AtenReluOp> {
   LogicalResult
   matchAndRewrite(torch::Torch::AtenReluOp op, OpAdaptor adaptor,
                   ConversionPatternRewriter &rewriter) const final {
-    auto rankedResult = getTypeConverter()->convertType(op.getType());
-    if (!rankedResult) {
+    auto resultType =
+        dyn_cast<RankedTensorType>(
+            getTypeConverter()->convertType(op.getType()));
+
+    if (!resultType) {
       return op.emitOpError();
     }
 
-    rewriter.replaceOpWithNewOp<npu::ReluOp>(op, rankedResult,
-                                             adaptor.getSelf());
+    Value input = adaptor.getOperands()[0];
+
+    SmallVector<Value> dynamicSizes;
+
+    for (int i = 0; i < resultType.getRank(); i++) {
+      if (resultType.isDynamicDim(i)) {
+        dynamicSizes.push_back(
+          tensor::DimOp::create(rewriter, op->getLoc(), input, i)
+        );
+      }
+    }
+
+    // Create an empty output tensor.
+    Value init = tensor::EmptyOp::create(rewriter,
+      op.getLoc(), resultType, dynamicSizes);
+
+    rewriter.replaceOpWithNewOp<npu::ActOp>(op, resultType, input, init, "relu");
+
     return success();
   }
 };
@@ -128,7 +147,7 @@ void compiler::TorchToNPULoweringPass::runOnOperation() {
 
   // Selective torch-mlir operations that will be converted to NPU dialect
   // by this pass.
-  target.addIllegalOp<torch::Torch::AtenMmOp/*, torch::Torch::AtenReluOp*/>();
+  target.addIllegalOp<torch::Torch::AtenMmOp, torch::Torch::AtenReluOp>();
 
   TypeConverter typeConverter;
   typeConverter.addConversion([](Type type) { return type; });
@@ -137,7 +156,7 @@ void compiler::TorchToNPULoweringPass::runOnOperation() {
   torch::TorchConversion::setupBackendTypeConversion(target, typeConverter);
 
   RewritePatternSet patterns(context);
-  patterns.add<AtenMmOpLowering/*, AtenReluOpLowering*/>(typeConverter, context);
+  patterns.add<AtenMmOpLowering, AtenReluOpLowering>(typeConverter, context);
 
   if (failed(
           applyPartialConversion(getOperation(), target, std::move(patterns))))

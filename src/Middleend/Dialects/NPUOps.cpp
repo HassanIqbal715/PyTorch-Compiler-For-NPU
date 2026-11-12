@@ -23,6 +23,20 @@ void mlir::npu::MatmulOp::getEffects(::mlir::SmallVectorImpl<
   }
 }
 
+void mlir::npu::ActOp::getEffects(::mlir::SmallVectorImpl<
+    ::mlir::SideEffects::EffectInstance<
+      ::mlir::MemoryEffects::Effect>> &effects) {
+  // input
+  if (llvm::isa<MemRefType>(getInput().getType())) {
+    effects.emplace_back(MemoryEffects::Read::get(), &getInputMutable());
+  }
+
+  // output
+  if (llvm::isa<MemRefType>(getOutput().getType())) {
+    effects.emplace_back(MemoryEffects::Write::get(), &getOutputMutable());
+  }
+}
+
 void mlir::npu::TransposeOp::getEffects(::mlir::SmallVectorImpl<
     ::mlir::SideEffects::EffectInstance<
       ::mlir::MemoryEffects::Effect>> &effects) {

@@ -60,6 +60,38 @@ struct MatmulOpInterface
   }
 };
 
+struct ActOpInterface
+    : public DstBufferizableOpInterfaceExternalModel<ActOpInterface, 
+                                                     npu::ActOp> {
+  bool bufferizesToMemoryRead(
+      Operation *op,
+      OpOperand &operand,
+      const bufferization::AnalysisState &state) const {
+
+    return operand.getOperandNumber() != 1;
+  }
+
+  LogicalResult bufferize(Operation *op, RewriterBase &rewriter,
+                          const BufferizationOptions &options,
+                          BufferizationState &state) const {
+    auto actOp = cast<npu::ActOp>(op);
+    auto resultType = dyn_cast<RankedTensorType>(actOp->getResult(0).getType());
+
+    FailureOr<Value> input = getBuffer(rewriter, actOp.getInput(), options, state);
+    FailureOr<Value> output = getBuffer(rewriter, actOp.getOutput(), options, state);
+    if (failed(input) || failed(output)) {
+      return failure();
+    }
+
+    // destination style passing interface
+    npu::ActOp::create(rewriter, op->getLoc(), {}, *input, *output, "relu");
+
+    replaceOpWithBufferizedValues(rewriter, op, ValueRange{*output});
+
+    return success();
+  }  
+};
+
 struct TransposeOpInterface
     : public DstBufferizableOpInterfaceExternalModel<TransposeOpInterface, 
                                                      npu::TransposeOp> {
@@ -97,6 +129,7 @@ void mlir::npu::registerBufferizableOpInterfaceExternalModels(
     DialectRegistry &registry) {
   registry.addExtension(+[](MLIRContext *ctx, NPUDialect *dialect) {
     MatmulOp::attachInterface<MatmulOpInterface>(*ctx);
+    ActOp::attachInterface<ActOpInterface>(*ctx);
     TransposeOp::attachInterface<TransposeOpInterface>(*ctx);
   });
 }

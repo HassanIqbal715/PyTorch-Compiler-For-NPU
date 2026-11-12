@@ -19,12 +19,12 @@ def MatmulOp : NPU_Op<"matmul", [
     ********************
     Example
     ``` mlir
-      %result_tensor = "npu.matmul"(%matrix_A : tensor<16x32xf32>, %matrix_B : tensor<32x16xf32>, %output : tensor<16x16xf32>) -> tensor<16x16xf32>
+      %result_tensor = "npu.matmul"(%matrix_A, %matrix_B, %output) : (tensor<16x32xf32>, tensor<32x16xf32>, tensor<16x16xf32>) -> tensor<16x16xf32>
     ```
 
     After Bufferization
     ``` mlir
-      "npu.matmul"(%matrix_A : memref<16x32xf32>, %matrix_B : memref<32x16xf32>, %output : memref<16x16xf32>) -> ()
+      "npu.matmul"(%matrix_A, %matrix_B, %output) : (memref<16x32xf32>, memref<32x16xf32>, memref<16x16xf32>) -> ()
     ```
   }];
 
@@ -42,25 +42,60 @@ def MatmulOp : NPU_Op<"matmul", [
   // let hasVerifier = 1;
 }
 
-def ReluOp : NPU_Op<"relu", [Pure]> {
-  let summary = "RELU activation function";
+def ActOp : NPU_Op<"act", [
+    DestinationStyleOpInterface,
+    DeclareOpInterfaceMethods<MemoryEffectsOpInterface>
+]> {
+  let summary = "Activation function";
   let description = [{
-    Maps onto NPU's built-in RELU instruction.
+    Maps onto NPU's built-in Activation instruction.
 
     ********************
-    Params: %input : NPU_Tensor
+    Params: %input : NPU_AnyType, %output : NPU_AnyType
+    Attributes: %act_type : StrAttr
     Results: %result : NPU_Tensor
 
     ********************
     Example
     ``` mlir
-      %result = npu.relu(%input : tensor<16x32xf32>) -> tensor<16x32xf32>
+      %result = "npu.act"(%input, %output) <{act_type = "relu"}> : (tensor<16x32xf32>, tensor<16x32xf32>) -> tensor<16x32xf32>
+    ```
+
+    After Bufferization
+    ``` mlir
+      "npu.act"(%input, %output) <{act_type = "relu"}> : (memref<16x32xf32>, memref<16x32xf32>) -> ()
     ```
   }];
 
   // Takes an input tensor of type NPU_Tensor
-  let arguments = (ins NPU_Tensor:$input);
-  let results = (outs NPU_Tensor:$result);
+  let arguments = (ins NPU_AnyType:$input, NPU_AnyType:$output, StrAttr:$act_type);
+  let results = (outs Variadic<NPU_Tensor>:$result);
+
+  let extraClassDeclaration = [{
+    ::mlir::MutableOperandRange getDpsInitsMutable() {
+      return ::mlir::MutableOperandRange(
+        getOperation(), 1, 1);
+    }
+  }];
+
+  let builders = [
+    OpBuilder<(ins
+      "::mlir::TypeRange":$resultTypes,
+      "::mlir::Value":$input,
+      "::mlir::Value":$output,
+      "::llvm::StringRef":$actType
+    ), [{
+      $_state.addTypes(resultTypes);
+      $_state.addOperands({input, output});
+
+      $_state.addAttribute(
+          "act_type",
+          $_builder.getStringAttr(actType)
+      );
+    }]>
+  ];
+
+  let skipDefaultBuilders = 1;
 
   // TODO: Add verifier
   // let hasVerifier = 1;
@@ -82,12 +117,12 @@ def TransposeOp : NPU_Op<"transpose", [
     ********************
     Example
     ```mlir
-      %result = "npu.transpose"(%input : tensor<16x32xf32>, %output : tensor<32x16xf32>) -> tensor<32x16xf32>
+      %result = "npu.transpose"(%input, %output) : (tensor<16x32xf32>, tensor<32x16xf32>) -> tensor<32x16xf32>
     ```
 
     After bufferization
     ```mlir
-      %result = "npu.transpose"(%input : memref<16x32xf32>, %output : memref<32x16xf32>) -> ()
+      "npu.transpose"(%input, %output) : (memref<16x32xf32>, memref<32x16xf32>) -> ()
     ```
   }];
 
