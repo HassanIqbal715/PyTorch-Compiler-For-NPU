@@ -49,7 +49,6 @@ struct AtenMmOpLowering : OpConversionPattern<torch::Torch::AtenMmOp> {
   LogicalResult
   matchAndRewrite(torch::Torch::AtenMmOp op, OpAdaptor adaptor,
                   ConversionPatternRewriter &rewriter) const final {
-
     auto resultType =
         dyn_cast<RankedTensorType>(
             getTypeConverter()->convertType(op.getType()));
@@ -82,6 +81,26 @@ struct AtenMmOpLowering : OpConversionPattern<torch::Torch::AtenMmOp> {
   }
 };
 
+// Activation Functions Lowering
+
+// Creates an empty tensor for activation op
+static Value createEmptyTensorActivation(ConversionPatternRewriter &rewriter,
+                                         Location loc, Value &input,
+                                         RankedTensorType &resultType) {
+  SmallVector<Value> dynamicSizes;
+
+  for (int i = 0; i < resultType.getRank(); i++) {
+      if (resultType.isDynamicDim(i)) {
+        dynamicSizes.push_back(
+          tensor::DimOp::create(rewriter, loc, input, i)
+      );
+    }
+  }
+
+  // Create an empty output tensor.
+  return tensor::EmptyOp::create(rewriter, loc, resultType, dynamicSizes);
+}
+
 struct AtenReluOpLowering : OpConversionPattern<torch::Torch::AtenReluOp> {
   using OpConversionPattern<torch::Torch::AtenReluOp>::OpConversionPattern;
 
@@ -96,23 +115,53 @@ struct AtenReluOpLowering : OpConversionPattern<torch::Torch::AtenReluOp> {
       return op.emitOpError();
     }
 
-    Value input = adaptor.getOperands()[0];
+    Value input = adaptor.getSelf();
 
-    SmallVector<Value> dynamicSizes;
-
-    for (int i = 0; i < resultType.getRank(); i++) {
-      if (resultType.isDynamicDim(i)) {
-        dynamicSizes.push_back(
-          tensor::DimOp::create(rewriter, op->getLoc(), input, i)
-        );
-      }
-    }
-
-    // Create an empty output tensor.
-    Value init = tensor::EmptyOp::create(rewriter,
-      op.getLoc(), resultType, dynamicSizes);
+    Value init = createEmptyTensorActivation(rewriter, op->getLoc(), input, 
+                                             resultType);
 
     rewriter.replaceOpWithNewOp<npu::ActOp>(op, resultType, input, init, "relu");
+
+    return success();
+  }
+};
+
+template <typename OpTy>
+struct AtenLeakyReluOpLowering : OpConversionPattern<OpTy> {
+  using OpConversionPattern<OpTy>::OpConversionPattern;
+
+  LogicalResult
+  matchAndRewrite(OpTy op, typename OpTy::Adaptor adaptor,
+                  ConversionPatternRewriter &rewriter) const final {
+    auto resultType =
+        dyn_cast<RankedTensorType>(
+            this->getTypeConverter()->convertType(op.getType()));
+
+    if (!resultType) {
+      return op.emitOpError("could not convert result type to RankedTensorType");
+    }
+
+    Value input = adaptor.getSelf();
+
+    double alphaVal = 0.01;
+    if (!matchPattern(op.getNegativeSlope(),
+                      torch::Torch::m_TorchConstantFloat(&alphaVal))) {
+      int64_t alphaInt = 0;
+      if (!matchPattern(op.getNegativeSlope(),
+                        torch::Torch::m_TorchConstantInt(&alphaInt))) {
+        return rewriter.notifyMatchFailure(
+            op, "negative_slope must be a torch constant float or int");
+      }
+      alphaVal = static_cast<double>(alphaInt);
+    }
+
+    FloatAttr alphaAttr = rewriter.getF32FloatAttr(static_cast<float>(alphaVal));
+
+    Value init = createEmptyTensorActivation(rewriter, op->getLoc(), input, 
+                                             resultType);
+
+    rewriter.template replaceOpWithNewOp<npu::ActOp>(
+        op, resultType, input, init, "leaky_relu", alphaAttr);
 
     return success();
   }
@@ -147,7 +196,9 @@ void compiler::TorchToNPULoweringPass::runOnOperation() {
 
   // Selective torch-mlir operations that will be converted to NPU dialect
   // by this pass.
-  target.addIllegalOp<torch::Torch::AtenMmOp, torch::Torch::AtenReluOp>();
+  target.addIllegalOp<torch::Torch::AtenMmOp, torch::Torch::AtenReluOp,
+                      torch::Torch::AtenLeakyReluOp,
+                      torch::Torch::AtenLeakyRelu_Op>();
 
   TypeConverter typeConverter;
   typeConverter.addConversion([](Type type) { return type; });
@@ -156,7 +207,10 @@ void compiler::TorchToNPULoweringPass::runOnOperation() {
   torch::TorchConversion::setupBackendTypeConversion(target, typeConverter);
 
   RewritePatternSet patterns(context);
-  patterns.add<AtenMmOpLowering, AtenReluOpLowering>(typeConverter, context);
+  patterns.add<AtenMmOpLowering, AtenReluOpLowering,
+               AtenLeakyReluOpLowering<torch::Torch::AtenLeakyReluOp>,
+               AtenLeakyReluOpLowering<torch::Torch::AtenLeakyRelu_Op>>(
+      typeConverter, context);
 
   if (failed(
           applyPartialConversion(getOperation(), target, std::move(patterns))))
