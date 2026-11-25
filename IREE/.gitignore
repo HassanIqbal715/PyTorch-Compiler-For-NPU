@@ -1,1 +1,5 @@
 *.vmfb
+*.so
+__pycache__/
+*.so
+__pycache__/
