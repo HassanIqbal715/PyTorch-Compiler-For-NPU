@@ -68,7 +68,14 @@ def ActOp : NPU_Op<"act", [
   }];
 
   // Takes an input tensor of type NPU_Tensor
-  let arguments = (ins NPU_AnyType:$input, NPU_AnyType:$output, StrAttr:$act_type);
+  let arguments = (ins 
+    NPU_AnyType:$input, 
+    NPU_AnyType:$output, 
+    StrAttr:$act_type,
+    OptionalAttr<F32Attr>:$alpha,
+    OptionalAttr<F32Attr>:$beta
+  );
+
   let results = (outs Variadic<NPU_Tensor>:$result);
 
   let extraClassDeclaration = [{
@@ -92,6 +99,44 @@ def ActOp : NPU_Op<"act", [
           "act_type",
           $_builder.getStringAttr(actType)
       );
+    }]>,
+
+    OpBuilder<(ins
+      "::mlir::TypeRange":$resultTypes,
+      "::mlir::Value":$input,
+      "::mlir::Value":$output,
+      "::llvm::StringRef":$actType,
+      "::mlir::FloatAttr":$alpha
+    ), [{
+      $_state.addTypes(resultTypes);
+      $_state.addOperands({input, output});
+
+      $_state.addAttribute(
+          "act_type",
+          $_builder.getStringAttr(actType)
+      );
+
+      $_state.addAttribute("alpha", alpha);
+    }]>,
+
+    OpBuilder<(ins
+      "::mlir::TypeRange":$resultTypes,
+      "::mlir::Value":$input,
+      "::mlir::Value":$output,
+      "::llvm::StringRef":$actType,
+      "::mlir::FloatAttr":$alpha,
+      "::mlir::FloatAttr":$beta
+    ), [{
+      $_state.addTypes(resultTypes);
+      $_state.addOperands({input, output});
+
+      $_state.addAttribute(
+          "act_type",
+          $_builder.getStringAttr(actType)
+      );
+
+      $_state.addAttribute("alpha", alpha);
+      $_state.addAttribute("beta", beta);
     }]>
   ];
 

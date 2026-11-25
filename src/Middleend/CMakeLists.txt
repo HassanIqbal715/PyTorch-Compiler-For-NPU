@@ -73,6 +73,7 @@ target_link_libraries(middleend
   MLIRBufferizationTransforms
   MLIRBufferizationPipelines
   MLIRBufferizationDialect
+  MLIRControlFlowTransforms
   MLIRFuncDialect
   MLIRFuncTransforms
   MLIRLinalgDialect

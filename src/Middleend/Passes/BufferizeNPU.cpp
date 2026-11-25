@@ -11,6 +11,7 @@
 #include "mlir/Dialect/SparseTensor/IR/SparseTensor.h"
 #include "mlir/IR/Attributes.h"
 #include "mlir/IR/BuiltinAttributeInterfaces.h"
+#include "mlir/IR/BuiltinAttributes.h"
 #include "mlir/IR/BuiltinTypes.h"
 #include "mlir/IR/Dialect.h"
 #include "mlir/IR/Operation.h"
@@ -20,6 +21,7 @@
 #include "Middleend/Dialects/NPUInterfaces.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/LogicalResult.h"
+#include <optional>
 
 using namespace llvm;
 using namespace mlir;
@@ -82,14 +84,26 @@ struct ActOpInterface
     if (failed(input) || failed(output)) {
       return failure();
     }
+    
+    auto alphaAttr = actOp.getAlphaAttr();
+    auto betaAttr = actOp.getBetaAttr();
 
-    // destination style passing interface
-    npu::ActOp::create(rewriter, op->getLoc(), {}, *input, *output, "relu");
+    if (alphaAttr && betaAttr) {
+      npu::ActOp::create(rewriter, op->getLoc(), {}, *input, *output, 
+                         actOp.getActType(), alphaAttr, betaAttr);
+    }
+    else if (alphaAttr) {
+      npu::ActOp::create(rewriter, op->getLoc(), {}, *input, *output, 
+                         actOp.getActType(), alphaAttr);
+    }
+    else {
+      npu::ActOp::create(rewriter, op->getLoc(), {}, *input, *output, actOp.getActType());
+    }
 
     replaceOpWithBufferizedValues(rewriter, op, ValueRange{*output});
 
     return success();
-  }  
+  }
 };
 
 struct TransposeOpInterface
@@ -102,7 +116,7 @@ struct TransposeOpInterface
 
     return operand.getOperandNumber() != 1;
   }
-  
+
   LogicalResult bufferize(Operation *op, RewriterBase &rewriter,
                           const BufferizationOptions &options,
                           BufferizationState &state) const {
