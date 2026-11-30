@@ -1,5 +1,7 @@
 .cache
 .venv
 .vscode
+*.vmfb
+npu-opt/data/
 build
 examples
