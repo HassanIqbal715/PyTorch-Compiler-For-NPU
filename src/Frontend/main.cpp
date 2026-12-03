@@ -1,4 +1,4 @@
-#include "Frontend/Frontend.h"
+#include "Frontend/frontend.h"
 #include "Middleend/Dialects/Registry.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/DialectRegistry.h"

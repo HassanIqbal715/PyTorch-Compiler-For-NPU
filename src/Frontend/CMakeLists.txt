@@ -1,6 +1,3 @@
-add_library(frontend STATIC frontend.cpp)
-
-add_executable(frontend-tool main.cpp)add_definitions(${LLVM_DEFINITIONS})
 
 add_library(frontend STATIC
   frontend.cpp

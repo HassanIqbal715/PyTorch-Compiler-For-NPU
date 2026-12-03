@@ -1,4 +1,4 @@
-#include "Frontend/Frontend.h"
+#include "Frontend/frontend.h"
 #include "Utils/File/File.h"
 #include "mlir/IR/Diagnostics.h"
 #include "mlir/Parser/Parser.h"
