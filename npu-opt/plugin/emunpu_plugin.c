@@ -71,3 +71,113 @@ cleanup:
     emunpu_device_free(dev, a_id);
   return status == EMUNPU_OK ? 0 : -1;
 }
+
+static iree_hal_executable_plugin_status_t emunpu_plugin_load(
+    const iree_hal_executable_plugin_environment_v0_t *environment,
+    size_t param_count, const iree_hal_executable_plugin_string_pair_t *params,
+    void **out_self) {
+
+  (void)param_count;
+  (void)params;
+
+  emunpu_plugin_t *plugin = NULL;
+  iree_hal_executable_plugin_status_t status =
+      iree_hal_executable_plugin_allocator_malloc(
+          environment->host_allocator, sizeof(*plugin), (void **)&plugin);
+  if (status != 0) {
+    return status;
+  }
+
+  plugin->host_allocator = environment->host_allocator;
+  if (emunpu_device_create(0, &plugin->device) != EMUNPU_OK) {
+    goto dv_err;
+  }
+
+  *out_self = plugin;
+
+  return iree_hal_executable_plugin_ok_status();
+
+dv_err:
+  iree_hal_executable_plugin_allocator_free(plugin->host_allocator, plugin);
+  return iree_hal_executable_plugin_status_from_code(
+      IREE_HAL_EXECUTABLE_PLUGIN_STATUS_INTERNAL);
+}
+
+static void emunpu_plugin_unload(void *self) {
+  if (!self)
+    return;
+
+  emunpu_plugin_t *plugin = (emunpu_plugin_t *)self;
+  iree_hal_executable_plugin_allocator_t host_allocator =
+      plugin->host_allocator;
+
+  if (plugin->device)
+    emunpu_device_destroy(plugin->device);
+
+  iree_hal_executable_plugin_allocator_free(host_allocator, plugin);
+}
+
+static iree_hal_executable_plugin_status_t emunpu_plugin_resolve(
+    void *self, const iree_hal_executable_plugin_resolve_params_v0_t *params,
+    iree_hal_executable_plugin_resolution_t *out_resolution) {
+
+  *out_resolution = 0;
+  bool any_required_not_found = false;
+
+  for (size_t i = 0; i < params->count; i++) {
+    if (params->out_fn_ptrs[i] != NULL)
+      continue;
+
+    const char *symbol_name = params->symbol_names[i];
+    bool is_optional =
+        iree_hal_executable_plugin_import_is_optional(symbol_name);
+    if (is_optional) {
+      ++symbol_name;
+    }
+
+    if (iree_hal_executable_plugin_strcmp(symbol_name,
+                                          "emunpu_matmul_f32_call") == 0) {
+      params->out_fn_ptrs[i] = emunpu_matmul_f32_call;
+      params->out_fn_contexts[i] = self;
+    }
+    else if (is_optional) {
+      *out_resolution |= IREE_HAL_EXECUTABLE_PLUGIN_RESOLUTION_MISSING_OPTIONAL;
+    }
+    else {
+      any_required_not_found = true;
+    }
+  }
+
+  if (any_required_not_found) {
+    return iree_hal_executable_plugin_status_from_code(
+        IREE_HAL_EXECUTABLE_PLUGIN_STATUS_NOT_FOUND);
+  }
+  else {
+    return iree_hal_executable_plugin_ok_status();
+  }
+}
+
+IREE_HAL_EXECUTABLE_PLUGIN_EXPORT const iree_hal_executable_plugin_header_t **
+iree_hal_executable_plugin_query(
+    iree_hal_executable_plugin_version_t max_version, void *reserved) {
+  (void)reserved;
+
+  static const iree_hal_executable_plugin_header_t header = {
+      .version = IREE_HAL_EXECUTABLE_PLUGIN_VERSION_LATEST,
+      .name = "emunpu",
+      .description = "emunpu NPU matmul plugin",
+      .features = IREE_HAL_EXECUTABLE_PLUGIN_FEATURE_NONE,
+      .sanitizer = IREE_HAL_EXECUTABLE_PLUGIN_SANITIZER_KIND,
+  };
+
+  static const iree_hal_executable_plugin_v0_t plugin = {
+      .header = &header,
+      .load = emunpu_plugin_load,
+      .unload = emunpu_plugin_unload,
+      .resolve = emunpu_plugin_resolve,
+  };
+
+  return max_version >= IREE_HAL_EXECUTABLE_PLUGIN_VERSION_LATEST
+             ? (const iree_hal_executable_plugin_header_t **)&plugin
+             : NULL;
+}

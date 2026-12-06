@@ -3,5 +3,7 @@
 .vscode
 *.vmfb
 npu-opt/data/
+npu-opt/plugin/build
+emunpu-sim
 build
 examples
